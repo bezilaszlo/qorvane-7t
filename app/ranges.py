@@ -22,7 +22,11 @@ def resolve_range(
     elif start is None:
         field = "end"
     end = end or now
-    start = start or end - MIN_RANGE
+    if start is None:
+        try:
+            start = end - MIN_RANGE
+        except OverflowError:  # end within 24h of year 1, the earliest datetime
+            raise RangeError("end is too early", field) from None
     if start >= end:
         raise RangeError("start must be before end", field)
     if end - start < MIN_RANGE:
