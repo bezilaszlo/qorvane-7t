@@ -59,14 +59,10 @@ def test_duplicates_within_one_batch(post_readings, get_stats, anchor):
     assert rows == [{"sensor_id": sensor, "metric": metric, "value": 5.0, "count": 1}]
 
 
-def test_omitted_ts_uses_server_time(post_readings, get_stats):
-    sensor, metric = new_sensor(), new_metric()
-    response = post_readings([reading(sensor, None, {metric: 7.5})])
-    assert response.status_code == 201
-    assert response.json() == {"inserted": 1, "duplicates": 0}
-
-    rows = get_stats(stat="sum", metric=metric, sensor_id=sensor).json()["results"]
-    assert rows == [{"sensor_id": sensor, "metric": metric, "value": 7.5, "count": 1}]
+# Required: a server-stamped reading would get a new ts on every retry and be stored twice.
+def test_missing_ts_rejected(post_readings):
+    response = post_readings([{"sensor_id": new_sensor(), "metrics": {"temperature": 1.0}}])
+    assert response.status_code == 422
 
 
 def test_non_utc_offset_is_applied_to_the_stored_instant(post_readings, get_stats, anchor):

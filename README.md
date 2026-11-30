@@ -37,7 +37,7 @@ Send readings: a batch of measurements, each with one or more metrics.
 ```bash
 curl -s -X POST localhost:8000/api/v1/readings -H 'content-type: application/json' -d '{
   "readings": [
-    {"sensor_id": "sensor-1", "metrics": {"temperature": 21.3, "humidity": 40}}
+    {"sensor_id": "sensor-1", "ts": "'"$(date -u +%FT%TZ)"'", "metrics": {"temperature": 21.3, "humidity": 40}}
   ]}'
 # → {"inserted": 2, "duplicates": 0}
 ```
@@ -60,7 +60,8 @@ curl -s "localhost:8000/api/v1/stats?sensor_id=sensor-1&metric=temperature&metri
 A few rules worth knowing:
 
 - Sensors and metrics need no registration; they appear with their first reading.
-- Timestamps need a timezone. Without a timestamp, a reading is stored at the time it arrives.
+- Every reading needs a timestamp with a timezone. A resent reading keeps its timestamp, so it is
+  recognized as a duplicate instead of being stored twice.
 - A query covers 1 to 31 days. Leave out the dates to get the last 24 hours.
 - Unknown sensors or empty periods return an empty result, not an error.
 

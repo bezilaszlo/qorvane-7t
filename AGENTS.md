@@ -15,7 +15,7 @@ FastAPI conventions: follow the skill shipped in the installed package, `fastapi
 
 - Writes use `ConnDep`, reads use `ReadConnDep`. Keep their `scope="function"`: FastAPI's default scope commits after the response is sent, so a 201 could be returned for data that never committed.
 - Never interpolate into SQL; pick SQL fragments from fixed mappings.
-- Error mapping lives in `app/errors.py`: 422 client input, 503 DB unavailable or timed out, generic 500 otherwise.
+- Generic DB error mapping lives in `app/errors.py`: 503 DB unavailable or timed out, 500 otherwise. A DB error that is the client's fault (e.g. stats overflow) is turned into a 422 in its route, where that's known.
 - Migrations run only in the `migrate` service, never at app startup, where N workers would race.
 - Black-box tests are the API contract: HTTP only, isolated by unique sensor ids and metric names. Don't edit them to make code pass; a change needs a stated reason.
 - Test in the right layer: pure logic → unit; DB behavior → integration against real Postgres; API contract → black-box. No fakes or mocks of the DB.

@@ -16,12 +16,6 @@ def test_lists_pairs_seen_in_last_24_hours(client, seed):
     assert {"sensor_id": sensor, "metric": metric} in listed_pairs(client)
 
 
-def test_pair_ingested_without_ts_is_listed(client, seed):
-    sensor, metric = new_sensor(), new_metric()
-    seed([reading(sensor, None, {metric: 1.0})])
-    assert {"sensor_id": sensor, "metric": metric} in listed_pairs(client)
-
-
 def test_each_metric_of_a_sensor_is_listed(client, seed):
     sensor, m1, m2 = new_sensor(), new_metric(), new_metric()
     seed([reading(sensor, datetime.now(UTC) - timedelta(hours=1), {m1: 1.0, m2: 2.0})])

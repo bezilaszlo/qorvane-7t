@@ -80,6 +80,12 @@ def test_only_start_in_the_future_is_rejected_on_start():
     assert err.value.field == "start"
 
 
+def test_only_end_too_early_to_subtract_24h_is_rejected_on_end():
+    with pytest.raises(RangeError) as err:
+        resolve_range(None, datetime(1, 1, 1, tzinfo=UTC), NOW)
+    assert err.value.field == "end"
+
+
 def test_pair_error_has_no_single_field():
     with pytest.raises(RangeError) as err:
         resolve_range(NOW, NOW - DAY, NOW)

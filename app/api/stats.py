@@ -2,11 +2,13 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Query
+from fastapi.exceptions import RequestValidationError
 from pydantic import AwareDatetime
 from sqlalchemy import func, select
+from sqlalchemy.exc import DBAPIError
 
 from app.db import ReadConnDep
-from app.errors import validation_error
+from app.errors import sqlstate
 from app.models import readings
 from app.ranges import RangeError, resolve_range
 from app.schemas import Metric, SensorId, Stat, StatRow, StatsResponse
@@ -14,6 +16,7 @@ from app.schemas import Metric, SensorId, Stat, StatRow, StatsResponse
 router = APIRouter(prefix="/api/v1", tags=["stats"])
 
 AGGREGATES = {"min": func.min, "max": func.max, "sum": func.sum, "avg": func.avg}
+NUMERIC_VALUE_OUT_OF_RANGE = "22003"
 
 
 @router.get("/stats")
@@ -28,9 +31,11 @@ async def get_stats(
     try:
         start, end = resolve_range(start, end, datetime.now(UTC))
     except RangeError as exc:
-        raise validation_error(
-            ("query", exc.field) if exc.field else ("query",), exc.message, "value_error"
-        ) from exc
+        loc = ["query"]
+        if exc.field:
+            loc.append(exc.field)
+        error = {"type": "value_error", "loc": loc, "msg": exc.message}
+        raise RequestValidationError([error]) from exc
 
     stmt = (
         select(
@@ -47,7 +52,14 @@ async def get_stats(
     )
     if sensor_id:
         stmt = stmt.where(readings.c.sensor_id.in_(sensor_id))
-    rows = (await conn.execute(stmt)).all()
+    try:
+        rows = (await conn.execute(stmt)).all()
+    except DBAPIError as exc:
+        # A sum over huge values overflows float8: the query asked for it, so it's a 422.
+        if sqlstate(exc) != NUMERIC_VALUE_OUT_OF_RANGE:
+            raise
+        error = {"type": "value_error", "loc": ["query"], "msg": "numeric value out of range"}
+        raise RequestValidationError([error]) from exc
     return StatsResponse(
         stat=stat,
         start=start,

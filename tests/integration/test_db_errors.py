@@ -52,6 +52,14 @@ async def test_integrity_error_is_generic_500(engine: AsyncEngine):
     assert classify_db_error(caught.value) == (500, {"detail": "internal server error"})
 
 
+async def test_data_error_outside_stats_is_generic_500(engine: AsyncEngine):
+    # Only /stats knows its overflow is the client's fault; the global handler must not guess.
+    with pytest.raises(SQLAlchemyError) as caught:
+        async with engine.connect() as conn:
+            await conn.execute(text("SELECT 1e308::float8 * 10"))
+    assert classify_db_error(caught.value) == (500, {"detail": "internal server error"})
+
+
 async def test_pool_exhausted_is_503(database_url: str):
     engine = create_async_engine(database_url, pool_size=1, max_overflow=0, pool_timeout=0.1)
     try:

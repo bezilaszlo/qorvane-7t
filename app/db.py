@@ -47,6 +47,8 @@ def create_engine(settings: Settings) -> AsyncEngine:
 
 async def get_conn(request: Request) -> AsyncIterator[AsyncConnection]:
     engine: AsyncEngine = request.app.state.engine
+    # ExitStack so the try wraps only the connect: an OSError raised later by the endpoint
+    # (thrown back in at the yield) is not a database outage and must not become a 503.
     async with AsyncExitStack() as stack:
         try:
             conn = await stack.enter_async_context(engine.begin())
@@ -57,7 +59,7 @@ async def get_conn(request: Request) -> AsyncIterator[AsyncConnection]:
 
 async def get_read_conn(request: Request) -> AsyncIterator[AsyncConnection]:
     engine: AsyncEngine = request.app.state.engine
-    async with AsyncExitStack() as stack:
+    async with AsyncExitStack() as stack:  # same reason as get_conn
         try:
             conn = await stack.enter_async_context(engine.connect())
             # AUTOCOMMIT: no BEGIN/COMMIT round trips for pure reads
