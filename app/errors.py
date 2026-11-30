@@ -6,7 +6,6 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import (
-    DataError,
     DBAPIError,
     InterfaceError,
     OperationalError,
@@ -23,10 +22,6 @@ UNAVAILABLE = {"detail": "database unavailable"}
 QUERY_CANCELED = "57014"
 LOCK_NOT_AVAILABLE = "55P03"
 BUSY_DETAILS = {QUERY_CANCELED: "query timed out", LOCK_NOT_AVAILABLE: "database busy"}
-
-
-def validation_error(loc: tuple[str, ...], msg: str, type_: str) -> RequestValidationError:
-    return RequestValidationError([{"type": type_, "loc": loc, "msg": msg}])
 
 
 def _echoable(value: Any) -> bool:
@@ -54,7 +49,7 @@ def _is_connection_failure(exc: Exception) -> bool:
     return isinstance(exc, DBAPIError) and exc.connection_invalidated
 
 
-def _sqlstate(exc: Exception) -> str:
+def sqlstate(exc: Exception) -> str:
     # asyncpg reports some data exceptions (e.g. float overflow) as a generic DBAPIError.
     orig = getattr(exc, "orig", None)
     code = getattr(orig, "sqlstate", None) or getattr(
@@ -64,14 +59,10 @@ def _sqlstate(exc: Exception) -> str:
 
 
 def classify_db_error(exc: Exception) -> tuple[int, dict[str, Any]]:
-    if busy := BUSY_DETAILS.get(_sqlstate(exc)):
+    if busy := BUSY_DETAILS.get(sqlstate(exc)):
         return 503, {"detail": busy}
     if _is_connection_failure(exc):
         return 503, UNAVAILABLE
-    if isinstance(exc, DataError) or _sqlstate(exc).startswith("22"):
-        # Only aggregates can overflow (e.g. sum over huge values), so it's a query problem.
-        detail = [{"type": "value_error", "loc": ["query"], "msg": "numeric value out of range"}]
-        return 422, {"detail": detail}
     return 500, {"detail": "internal server error"}
 
 
