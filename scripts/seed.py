@@ -23,15 +23,17 @@ MERGE = "INSERT INTO readings SELECT * FROM stage ON CONFLICT (sensor_id, metric
 
 
 def parse_args() -> argparse.Namespace:
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--sensors", type=int, default=10)
-    p.add_argument("--days", type=int, default=30)
-    p.add_argument("--interval-seconds", type=int, default=60)
-    p.add_argument("--metrics", default="temperature,humidity,wind_speed")
-    p.add_argument("--seed", type=int, default=42)
-    p.add_argument("--end", type=datetime.fromisoformat, default=None, help="ISO 8601, default now")
-    p.add_argument("--truncate", action="store_true", help="TRUNCATE readings first")
-    return p.parse_args()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sensors", type=int, default=10)
+    parser.add_argument("--days", type=int, default=30)
+    parser.add_argument("--interval-seconds", type=int, default=60)
+    parser.add_argument("--metrics", default="temperature,humidity,wind_speed")
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--end", type=datetime.fromisoformat, default=None, help="ISO 8601, default now"
+    )
+    parser.add_argument("--truncate", action="store_true", help="TRUNCATE readings first")
+    return parser.parse_args()
 
 
 def dsn() -> str:
@@ -40,9 +42,11 @@ def dsn() -> str:
 
 
 def build_timestamps(end: datetime, days: int, interval: int) -> list[datetime]:
-    end_epoch = int(end.timestamp()) // interval * interval
-    n = days * 86400 // interval
-    return [datetime.fromtimestamp(end_epoch - i * interval, UTC) for i in range(n - 1, -1, -1)]
+    """Oldest first, aligned to the interval, the last one at or before `end`."""
+    last = int(end.timestamp()) // interval * interval
+    count = days * 86400 // interval
+    first = last - (count - 1) * interval
+    return [datetime.fromtimestamp(first + i * interval, UTC) for i in range(count)]
 
 
 def metric_values(
@@ -53,12 +57,13 @@ def metric_values(
     hi = UPPER_BOUNDS.get(metric, math.inf)
     phase = rng.uniform(0, 2 * math.pi)
     base = mean + sensor_offset * amp * 0.3
-    out = []
-    for t in stamps:
-        day_frac = (t.hour * 3600 + t.minute * 60 + t.second) / 86400
-        v = base + amp * math.sin(2 * math.pi * day_frac + phase) + rng.gauss(0, noise)
-        out.append(round(min(max(v, lo), hi), 3))
-    return out
+    values = []
+    for ts in stamps:
+        # One sine cycle per day, plus noise, clamped to the metric's physical bounds.
+        day_fraction = (ts.hour * 3600 + ts.minute * 60 + ts.second) / 86400
+        value = base + amp * math.sin(2 * math.pi * day_fraction + phase) + rng.gauss(0, noise)
+        values.append(round(min(max(value, lo), hi), 3))
+    return values
 
 
 async def main() -> None:
@@ -67,21 +72,20 @@ async def main() -> None:
     end = (args.end or datetime.now(UTC)).astimezone(UTC)
     stamps = build_timestamps(end, args.days, args.interval_seconds)
     rng = random.Random(args.seed)  # noqa: S311
-    width = max(3, len(str(args.sensors)))
+    digits = max(3, len(str(args.sensors)))  # sensor-001 .. sensor-010, so ids sort
     conn = await asyncpg.connect(dsn())
     if args.truncate:
         await conn.execute("TRUNCATE readings")
     started = time.perf_counter()
     written = inserted = 0
-    for s in range(1, args.sensors + 1):
-        sensor_id = f"sensor-{s:0{width}d}"
+    for number in range(1, args.sensors + 1):
+        sensor_id = f"sensor-{number:0{digits}d}"
         offset = rng.uniform(-1, 1)
         records = []
         for metric in metrics:
             values = metric_values(metric, stamps, rng, offset)
-            records.extend(
-                zip([sensor_id] * len(stamps), [metric] * len(stamps), stamps, values, strict=True)
-            )
+            for ts, value in zip(stamps, values, strict=True):
+                records.append((sensor_id, metric, ts, value))
         async with conn.transaction():
             await conn.execute(CREATE_STAGE)
             await conn.copy_records_to_table(
@@ -89,7 +93,8 @@ async def main() -> None:
             )
             status = await conn.execute(MERGE)
         written += len(records)
-        inserted += int(status.rsplit(" ", 1)[1])
+        # asyncpg returns the command tag, "INSERT 0 <rows inserted>".
+        inserted += int(status.split()[-1])
         elapsed = time.perf_counter() - started
         print(f"{sensor_id}: {written:,} rows copied, {inserted:,} new, {elapsed:.1f}s", flush=True)
     await conn.execute("ANALYZE readings")
