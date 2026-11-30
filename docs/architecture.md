@@ -9,7 +9,8 @@ runs out, and the table below maps each limit to the next step as traffic grows.
 ## Assumptions
 
 - Sensors and metrics need no registration; they appear with their first reading.
-- Timestamps carry a timezone; a reading without a timestamp is stored at arrival time.
+- Every reading carries a timestamp with a timezone. It is required, not stamped on arrival, so a
+  retry resends the same timestamp and is recognized as a duplicate.
 - A query covers 1 to 31 days and defaults to the last 24 hours. Results are per sensor and metric.
 - The same sensor, metric and timestamp is a retry: the first write wins.
 - No authentication yet.

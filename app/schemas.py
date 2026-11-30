@@ -33,15 +33,16 @@ class Point(NamedTuple):
 
 class Reading(BaseModel):
     sensor_id: SensorId
-    ts: AwareDatetime | None = None
+    # Required, not server-stamped: a retry must resend the same ts to be seen as a duplicate.
+    ts: AwareDatetime
     metrics: Annotated[dict[Metric, FiniteFloat], Field(min_length=1)]
 
     @field_validator("ts")
     @classmethod
-    def _ts_in_range(cls, ts: datetime | None) -> datetime | None:
-        if ts is not None and ts < MIN_TS:
+    def _ts_in_range(cls, ts: datetime) -> datetime:
+        if ts < MIN_TS:
             raise PydanticCustomError("value_error", "timestamp must not be before 1970-01-01")
-        if ts is not None and ts > datetime.now(UTC) + MAX_FUTURE:
+        if ts > datetime.now(UTC) + MAX_FUTURE:
             raise PydanticCustomError(
                 "value_error", "timestamp must not be more than 5 minutes in the future"
             )
@@ -57,10 +58,10 @@ class ReadingsBatch(BaseModel):
             raise ValueError(f"at most {MAX_POINTS} metric points per request")
         return self
 
-    def points(self, now: datetime) -> list[Point]:
-        """One point per metric; readings without ts get `now`."""
+    def points(self) -> list[Point]:
+        """One point per metric of each reading."""
         return [
-            Point(r.sensor_id, metric, r.ts or now, value)
+            Point(r.sensor_id, metric, r.ts, value)
             for r in self.readings
             for metric, value in r.metrics.items()
         ]

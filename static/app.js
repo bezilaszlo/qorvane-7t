@@ -475,7 +475,9 @@ document.addEventListener("alpine:init", () => {
         const res = await fetch(`${API}/readings`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ readings: [{ sensor_id: this.test.sensor_id, metrics: { [this.test.metric]: value } }] }),
+          body: JSON.stringify({
+            readings: [{ sensor_id: this.test.sensor_id, ts: new Date().toISOString(), metrics: { [this.test.metric]: value } }],
+          }),
         });
         const body = await res.json().catch(() => null);
         this.testOk = res.ok;

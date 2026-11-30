@@ -1,5 +1,3 @@
-from datetime import UTC, datetime
-
 from fastapi import APIRouter, status
 from sqlalchemy import ARRAY, DateTime, Double, Text, bindparam, func, select
 from sqlalchemy.dialects.postgresql import insert
@@ -13,7 +11,7 @@ router = APIRouter(prefix="/api/v1", tags=["readings"])
 
 @router.post("/readings", status_code=status.HTTP_201_CREATED)
 async def ingest_readings(batch: ReadingsBatch, conn: ConnDep) -> IngestResult:
-    points = batch.points(datetime.now(UTC))
+    points = batch.points()
 
     # Stable sort on the key only: consistent lock order across concurrent batches
     # (no deadlocks), and for an in-batch duplicate key the first one sent wins.
