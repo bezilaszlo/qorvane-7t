@@ -19,10 +19,9 @@ async def ingest_readings(batch: ReadingsBatch, conn: ConnDep) -> IngestResult:
     # (no deadlocks), and for an in-batch duplicate key the first one sent wins.
     points.sort(key=lambda p: (p.sensor_id, p.metric, p.ts))
 
-    # One array per column, unnested back into rows by Postgres. A multi-row VALUES
-    # would need 4 binds per point and exceed asyncpg's 32767-argument cap.
-    # ON CONFLICT skips keys already stored or repeated in the batch, so rowcount
-    # is the number actually inserted.
+    # INSERT INTO readings SELECT unnest(:sensor_ids), unnest(:metrics), ... ON CONFLICT DO NOTHING
+    # One array per column: the same 4-param statement at any batch size, prepared once per
+    # connection. VALUES would be new SQL per batch size and hit asyncpg's 32767-param cap.
     stmt = (
         insert(readings)
         .from_select(
